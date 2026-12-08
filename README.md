@@ -12,6 +12,15 @@
 - 热门小区表格（均价、环比、建成年份、户型、面积）
 - 响应式布局，移动端自动单列
 
+## 文档索引
+
+| 文档 | 内容 |
+|---|---|
+| **README.md**（本文） | 快速开始、Docker 用法、SSH 推送、nginx 反代与 HTTPS |
+| **[ARCHITECTURE.md](ARCHITECTURE.md)** | 部署模式、与云服务器的关系、Django 使用细节、代码提交与保存方式、已知问题与排障 |
+
+想了解「这套系统为什么这样部署」看 ARCHITECTURE.md；想了解「怎么跑起来」看本文。
+
 ## 目录结构
 
 ```
@@ -22,6 +31,7 @@ house_price/
 ├── docker-compose.yml   # 一条命令拉起服务
 ├── .dockerignore
 ├── .env.example         # Docker 部署环境变量样例
+├── ARCHITECTURE.md      # 架构与部署说明（服务器/Django/提交方式）
 ├── docker/
 │   └── entrypoint.sh    # 迁移 + collectstatic + 启动
 ├── deploy/
