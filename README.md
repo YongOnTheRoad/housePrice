@@ -24,6 +24,9 @@ house_price/
 ├── .env.example         # Docker 部署环境变量样例
 ├── docker/
 │   └── entrypoint.sh    # 迁移 + collectstatic + 启动
+├── deploy/
+│   ├── nginx-houseprice.conf   # nginx 反代模板
+│   └── setup-nginx-proxy.sh    # 一键安装反代配置
 ├── houseprice/          # 项目配置
 │   ├── settings.py
 │   ├── urls.py
@@ -147,6 +150,136 @@ docker build \
   --build-arg PIP_TRUSTED_HOST=pypi.org \
   -t houseprice:latest .
 ```
+
+## 与服务器共用公网 IP（外部访问）
+
+服务器本身有一个公网 IP，容器不需要单独的 IP。标准做法是 **nginx 反代**：
+
+```
+公网 :80  ──>  nginx (宿主机)  ──>  127.0.0.1:8000  ──>  Docker 容器
+```
+
+这样做的原因：
+
+- **共用同一个 IP**：不需要额外购买弹性 IP，nginx 直接监听宿主机的 80
+- **容器不暴露公网**：`ports` 默认绑 `127.0.0.1`，容器端口只对本机可见，减少攻击面
+- **以后加 HTTPS 方便**：证书装在 nginx 上即可，容器无感
+- **能跑多个站点**：nginx 按 `server_name` 把不同域名分发到不同容器
+
+### 一分钟部署
+
+```bash
+# 1. 拉起容器（容器端口只绑回环，外部不可直连）
+cd housePrice
+docker compose up -d --build
+
+# 2. 配 nginx 反代（脚本自带备份、校验、自检）
+sudo sh deploy/setup-nginx-proxy.sh
+```
+
+脚本会完成：备份旧配置 → 安装 `deploy/nginx-houseprice.conf` → 停用 nginx 默认站点 → `nginx -t` 校验 → reload → 自检首页与 `/healthz`。
+
+### 最后一步：云厂商防火墙
+
+本机配置完成后，**还要在云控制台放行端口**，否则外部仍然访问不了。以腾讯云轻量应用服务器为例：
+
+> 控制台 → 轻量应用服务器 → 选择实例 → **防火墙** → 添加规则
+> 应用类型 `HTTP(80)`，协议 `TCP`，端口 `80`，来源 `0.0.0.0/0`
+
+放行后访问 `http://<公网IP>/` 即可。
+
+其他厂商路径类似：
+
+| 厂商 | 路径 |
+|---|---|
+| 腾讯云轻量 | 实例详情 → 防火墙 |
+| 腾讯云 CVM | 安全组 → 入站规则 |
+| 阿里云 | 安全组 → 配置规则 → 入方向 |
+| AWS | EC2 → Security Groups → Inbound rules |
+| 华为云 | 安全组 → 入方向规则 |
+
+> 判断问题出在哪一层：公网 `curl` 超时但本机 `curl http://127.0.0.1/` 正常 → 99% 是云防火墙没放行，不是 nginx 或 Docker 的问题。
+
+### 想直接暴露容器端口（不用 nginx）
+
+适合临时测试。把绑定地址改成 `0.0.0.0`，再放行对应端口：
+
+```bash
+BIND_ADDR=0.0.0.0 HOST_PORT=8000 docker compose up -d
+```
+
+然后云防火墙放行 `8000`，访问 `http://<公网IP>:8000/`。
+
+⚠️ 不推荐长期这样跑：容器直接暴露公网、没有统一入口、以后上 HTTPS 还得改。生产建议始终走 nginx。
+
+### 接入域名与 HTTPS
+
+有域名后（假设 `demo.example.com` 已解析到服务器公网 IP）：
+
+```bash
+# 1. 改 nginx 的 server_name
+sudo sed -i 's/server_name _;/server_name demo.example.com;/' /etc/nginx/sites-available/houseprice
+sudo nginx -t && sudo systemctl reload nginx
+
+# 2. 申请证书（certbot 会自动改写 nginx 配置并配好 443 + 跳转）
+sudo apt install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d demo.example.com
+
+# 3. 让 Django 知道自己在 HTTPS 后面
+#    编辑 .env
+DJANGO_ALLOWED_HOSTS=demo.example.com
+DJANGO_CSRF_TRUSTED_ORIGINS=https://demo.example.com
+DJANGO_TRUST_PROXY_SSL_HEADER=1
+# 然后重启容器
+docker compose up -d
+```
+
+`DJANGO_TRUST_PROXY_SSL_HEADER=1` 会让 Django 信任 nginx 传来的 `X-Forwarded-Proto`，这样 `request.is_secure()`、CSRF、cookie 的 `Secure` 标记才会正确。**漏配这个会导致后台登录 CSRF 失败。**
+
+### 常见问题
+
+**页面 400 Bad Request（`Invalid HTTP_HOST header`）**
+
+nginx 的 `proxy_set_header` 有个坑：**只要某个 `location` 里出现任意一条 `proxy_set_header`，该 location 就不再继承 server 级的任何 `proxy_set_header`**。漏写 `Host` 时，Host 会变成 upstream 名字（如 `houseprice_app`），Django 校验不过就 400。
+
+本项目的 `nginx-houseprice.conf` 已经在每个 location 里重复声明了完整的 header 组，遇到这个错时先核对这点。
+
+**静态文件 404**
+
+nginx 侧走的是容器内 WhiteNoise，确认容器里 `collectstatic` 已执行：
+
+```bash
+docker exec house_price-web-1 ls /app/staticfiles/css/
+```
+
+**改了 nginx 配置不生效**
+
+```bash
+sudo nginx -t            # 先校验，别跳过
+sudo systemctl reload nginx
+```
+
+`reload` 是平滑重载，不断连接；`restart` 会中断现有请求。
+
+**外部访问超时，本机正常**
+
+按这个顺序排查：
+
+```bash
+# 1. 本机通不通
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1/
+
+# 2. 内网 IP 通不通
+curl -sS -o /dev/null -w '%{http_code}\n' http://<内网IP>/
+
+# 3. 防火墙状态
+sudo ss -tlnp | grep ':80 '
+
+# 4. 公网 IP 通不通（从服务器自己测会走 NAT 回环，结果不可靠，
+#    用手机流量或其他机器测最准）
+```
+
+1、2 通而外部不通 → 云防火墙。3 没有 `:80` 监听 → nginx 没起来。
 
 ## 本地运行（不用 Docker）
 

@@ -12,13 +12,17 @@ services:
     # 这样同一台机器可以并行跑多套（不同 HOST_PORT 即可）
     restart: unless-stopped
     ports:
-      - "${HOST_PORT:-8000}:8000"
+      # 默认只绑回环地址：外部统一走 nginx(:80) 反代，容器端口不直接暴露公网。
+      # 需要直连时显式设置 BIND_ADDR=0.0.0.0 docker compose up -d
+      - "${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8000}:8000"
     environment:
       # 生产必须换成随机值，可用 `openssl rand -base64 48` 生成
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-change-me-in-production}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-*}
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+      # 前置 nginx 转发时信任 X-Forwarded-Proto，保证 request.is_secure() 正确
+      DJANGO_TRUST_PROXY_SSL_HEADER: ${DJANGO_TRUST_PROXY_SSL_HEADER:-1}
       DJANGO_DB_PATH: /data/db.sqlite3
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
       GUNICORN_PORT: "8000"
@@ -27,7 +31,8 @@ services:
       # 命名卷保存 SQLite，容器删除重建后数据仍在
       - houseprice-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/"]
+      # 用轻量健康检查端点，不触发整页渲染
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/healthz"]
       interval: 30s
       timeout: 5s
       start_period: 20s

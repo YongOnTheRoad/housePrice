@@ -1,4 +1,4 @@
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import render
 
 from .data import CITIES, DEFAULT_CITY, DEFAULT_REGION, REGION_DATA, get_city_options
@@ -54,3 +54,11 @@ def index(request):
         "is_static_demo": True,
     }
     return render(request, "web/index.html", context)
+
+
+def healthz(request):
+    """健康检查端点，供 nginx / 云监控 / 负载均衡探活。
+
+    只做轻量校验，不查数据库，避免探活本身成为压力来源。
+    """
+    return JsonResponse({"status": "ok", "service": "houseprice"})
