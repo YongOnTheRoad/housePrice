@@ -18,6 +18,12 @@
 house_price/
 ├── manage.py
 ├── requirements.txt
+├── Dockerfile           # 多阶段构建，运行 gunicorn
+├── docker-compose.yml   # 一条命令拉起服务
+├── .dockerignore
+├── .env.example         # Docker 部署环境变量样例
+├── docker/
+│   └── entrypoint.sh    # 迁移 + collectstatic + 启动
 ├── houseprice/          # 项目配置
 │   ├── settings.py
 │   ├── urls.py
@@ -35,7 +41,114 @@ house_price/
         └── style.css    # 页面样式
 ```
 
-## 本地运行
+## 快速开始（Docker，推荐）
+
+只需 Docker，**不需要装 Python、不需要建虚拟环境**。克隆后执行一条命令即可：
+
+```bash
+git clone git@github.com:YongOnTheRoad/housePrice.git
+cd housePrice
+
+docker compose up -d --build
+```
+
+打开 http://127.0.0.1:8000 即可看到页面。
+
+首次启动约 1~2 分钟（拉取 `python:3.12-slim` + 装依赖），之后 `docker compose up -d` 是秒级。
+
+常用操作：
+
+```bash
+docker compose ps                 # 查看状态（healthy 表示健康检查通过）
+docker compose logs -f web        # 跟踪日志
+docker compose restart web        # 重启
+docker compose down               # 停止并删除容器（数据卷保留）
+docker compose down -v            # 连数据卷一起删（数据会清空）
+```
+
+不想用 compose，也可以用纯 `docker` 命令：
+
+```bash
+docker build -t houseprice:latest .
+
+docker run -d \
+  --name houseprice-web \
+  -p 8000:8000 \
+  -v houseprice-data:/data \
+  --restart unless-stopped \
+  houseprice:latest
+```
+
+### 端口与配置
+
+默认映射 `8000:8000`。改端口直接给环境变量：
+
+```bash
+HOST_PORT=9000 docker compose up -d
+```
+
+要长期部署，先复制一份环境变量文件再改：
+
+```bash
+cp .env.example .env
+# 编辑 .env，至少把 DJANGO_SECRET_KEY 换成随机值
+openssl rand -base64 48
+docker compose up -d
+```
+
+`.env` 里可配置的项：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `HOST_PORT` | `8000` | 宿主机映射端口 |
+| `DJANGO_SECRET_KEY` | 占位值 | **生产必须替换**，否则会话/CSRF 不安全 |
+| `DJANGO_DEBUG` | `0` | 生产保持 0；设 1 会显示报错详情 |
+| `DJANGO_ALLOWED_HOSTS` | `*` | 逗号分隔，正式环境建议写具体域名 |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | 空 | HTTPS 反代时填 `https://your-domain.com` |
+| `GUNICORN_WORKERS` | `2` | 进程数，经验值 `2 × CPU 核数 + 1` |
+| `GUNICORN_TIMEOUT` | `60` | 单请求超时秒数 |
+
+### 数据持久化
+
+SQLite 数据库落在 Docker 命名卷 `houseprice-data` 上，挂载到容器 `/data/db.sqlite3`。所以：
+
+- `docker compose down` 后重新 `up`，数据还在
+- 重建镜像也不会覆盖数据
+- 想备份：`docker run --rm -v houseprice-data:/data -v $PWD:/backup alpine tar czf /backup/db-backup.tar.gz -C /data .`
+
+### 容器内执行管理命令
+
+镜像的 entrypoint 支持参数透传，可以直接跑 Django 管理命令：
+
+```bash
+# 创建超级用户（交互式）
+docker compose exec web python manage.py createsuperuser
+
+# 或一次性容器
+docker run --rm -it -v houseprice-data:/data houseprice:latest manage.py createsuperuser
+
+# 其他命令同样适用
+docker run --rm houseprice:latest manage.py check
+docker run --rm houseprice:latest manage.py shell -c "print('ok')"
+```
+
+### 镜像设计说明
+
+- **多阶段构建**：依赖在 `builder` 阶段装好，再 COPY 到 `runtime`，运行镜像不含编译工具链
+- **非 root 运行**：容器内用户 `appuser`（uid 1000），降低逃逸风险
+- **启动自动化**：`entrypoint.sh` 依次执行 `migrate` → `collectstatic` → `gunicorn`，无需手工初始化
+- **静态文件**：由 WhiteNoise 中间件直接分发，`DEBUG=0` 也能正常加载 CSS，不必额外部署 nginx
+- **健康检查**：容器内置 `HEALTHCHECK`，`docker compose ps` 会显示 `healthy`
+- **依赖源**：构建时默认走腾讯云 PyPI 镜像（`PIP_INDEX_URL` build-arg），海外机器可覆盖：
+
+```bash
+docker build \
+  --build-arg PIP_INDEX_URL=https://pypi.org/simple \
+  --build-arg PIP_TRUSTED_HOST=pypi.org \
+  -t houseprice:latest .
+```
+
+## 本地运行（不用 Docker）
 
 ```bash
 cd /home/ubuntu/program/house_price
@@ -276,4 +389,6 @@ Host github.com
 
 - Python 3.12
 - Django 6.x
+- gunicorn（WSGI 服务器）+ WhiteNoise（静态文件）
 - 纯原生 HTML/CSS（无前端框架、无 CDN 依赖）
+- Docker 多阶段构建，`python:3.12-slim` 基础镜像

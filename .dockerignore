@@ -1,0 +1,34 @@
+# 构建上下文裁剪：只送必要文件进镜像，缩短构建时间并避免泄露本地状态
+.git
+.gitignore
+.gitattributes
+
+# 本地虚拟环境与缓存
+.venv
+venv
+env
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+
+# 本地数据库与收集产物（容器里会重新生成）
+db.sqlite3
+db.sqlite3-journal
+staticfiles
+media
+
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+
+# 文档与 CI 无关文件
+README.md
+docs
+
+# 编辑器 / 系统
+.idea
+.vscode
+.DS_Store
+*.log

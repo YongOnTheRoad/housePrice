@@ -1,0 +1,36 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # 依赖源，默认腾讯云内网镜像；海外机器可改成 https://pypi.org/simple
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-http://mirrors.tencentyun.com/pypi/simple}
+        PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-mirrors.tencentyun.com}
+    image: houseprice:latest
+    container_name: houseprice-web
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8000}:8000"
+    environment:
+      # 生产必须换成随机值，可用 `openssl rand -base64 48` 生成
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-change-me-in-production}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-*}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+      DJANGO_DB_PATH: /data/db.sqlite3
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_PORT: "8000"
+      GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-60}
+    volumes:
+      # 命名卷保存 SQLite，容器删除重建后数据仍在
+      - houseprice-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  houseprice-data:
