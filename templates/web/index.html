@@ -1,0 +1,154 @@
+{% load static %}<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ city_name }}{{ region }}房价 - 房价数据看板</title>
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand">
+        <span class="logo">🏠</span>
+        <span class="brand-name">房价数据看板</span>
+        <span class="tag">静态演示</span>
+      </div>
+      <nav class="city-nav">
+        {% for c in cities %}
+          <a class="city-link {% if c.key == city_key %}active{% endif %}"
+             href="?city={{ c.key }}">{{ c.name }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="hero-left">
+        <p class="eyebrow">{{ city_name }} · 二手房参考均价</p>
+        <h1>{{ region }}</h1>
+        <div class="price">
+          <span class="price-num">{{ unit_price }}</span>
+          <span class="price-unit">元/㎡</span>
+        </div>
+        <div class="chips">
+          <span class="chip {% if data.mom >= 0 %}up{% else %}down{% endif %}">
+            环比 {% if data.mom >= 0 %}+{% endif %}{{ data.mom }}%
+          </span>
+          <span class="chip {% if data.yoy >= 0 %}up{% else %}down{% endif %}">
+            同比 {% if data.yoy >= 0 %}+{% endif %}{{ data.yoy }}%
+          </span>
+          <span class="chip muted">数据更新：2026-12</span>
+        </div>
+      </div>
+      <div class="hero-right">
+        <div class="region-tabs">
+          {% for r in regions %}
+            <a class="region-tab {% if r == region %}active{% endif %}"
+               href="?city={{ city_key }}&region={{ r|urlencode }}">{{ r }}</a>
+          {% endfor %}
+        </div>
+        <div class="mini-stats">
+          <div class="mini">
+            <span class="mini-label">在售房源</span>
+            <span class="mini-value">{{ data.on_sale }}<small>套</small></span>
+          </div>
+          <div class="mini">
+            <span class="mini-label">近30天成交</span>
+            <span class="mini-value">{{ data.deals_30d }}<small>套</small></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card chart-card">
+        <div class="card-head">
+          <h2>近12个月均价走势</h2>
+          <span class="card-sub">{{ trend_min }} — {{ trend_max }} 元/㎡</span>
+        </div>
+        <div class="chart">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="trend-svg">
+            <defs>
+              <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.35"/>
+                <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <polygon points="0,100 {{ polyline }} 100,100" fill="url(#fade)"/>
+            <polyline points="{{ polyline }}" fill="none" stroke="#3b82f6"
+                      stroke-width="0.9" vector-effect="non-scaling-stroke"
+                      stroke-linejoin="round" stroke-linecap="round"/>
+            {% for p in trend_points %}
+              <circle cx="{{ p.x }}" cy="{{ p.y }}" r="0.9" fill="#1d4ed8"/>
+            {% endfor %}
+          </svg>
+          <div class="chart-labels">
+            {% for p in trend_points %}<span>{{ p.label }}</span>{% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>面积段成交占比</h2>
+          <span class="card-sub">单位：%</span>
+        </div>
+        <div class="bars">
+          {% for s in segments %}
+            <div class="bar-row">
+              <span class="bar-label">{{ s.label }}</span>
+              <div class="bar-track"><div class="bar-fill" style="width: {{ s.width }}%"></div></div>
+              <span class="bar-value">{{ s.value }}%</span>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    <section class="card table-card">
+      <div class="card-head">
+        <h2>{{ region }}热门小区</h2>
+        <span class="card-sub">共 {{ data.communities|length }} 个</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>小区</th>
+              <th>参考均价（元/㎡）</th>
+              <th>环比</th>
+              <th>建成年份</th>
+              <th>典型户型</th>
+              <th>面积</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in data.communities %}
+              <tr>
+                <td class="td-name">{{ c.name }}</td>
+                <td class="td-price">{{ c.price }}</td>
+                <td class="{% if c.change >= 0 %}up{% else %}down{% endif %}">
+                  {% if c.change >= 0 %}+{% endif %}{{ c.change }}%
+                </td>
+                <td>{{ c.year }}</td>
+                <td>{{ c.layout }}</td>
+                <td>{{ c.area }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <p class="disclaimer">
+      注：本页为静态展示示例，数据为演示用模拟值，不构成任何购房参考。
+    </p>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">Django 房价展示 Demo · 后续可接入爬虫/接口实时数据</div>
+  </footer>
+</body>
+</html>
