@@ -67,11 +67,95 @@ python manage.py runserver 0.0.0.0:8000
 2. 编写采集脚本（如 `web/management/commands/fetch_data.py`）写入数据库
 3. 视图改为从 ORM 查询，模板结构无需大改
 
-## 手工推送到 GitHub
+## 手工推送到 GitHub（SSH 方式）
 
-仓库地址：`https://github.com/YongOnTheRoad/housePrice.git`（默认分支 `main`）
+仓库地址：`git@github.com:YongOnTheRoad/housePrice.git`（默认分支 `main`）
 
-### 场景 A：本地代码已存在，远端是空仓库
+本项目**只使用 SSH 密钥认证**，不使用 Personal Access Token。原因见下文「第 4 层：为什么弃用 token」。
+
+### 一、一次性配置：生成密钥对并绑定 GitHub
+
+```bash
+# 1. 生成 ed25519 密钥对（-N "" 表示不设口令；如设了口令，后续可用 ssh-agent 缓存）
+ssh-keygen -t ed25519 -C "houseprice@your-host" -f ~/.ssh/id_ed25519 -N ""
+
+# 2. 查看公钥（整行复制，包括 ssh-ed25519 开头和结尾的注释）
+cat ~/.ssh/id_ed25519.pub
+
+# 3. 可选：记录指纹，方便日后核对
+ssh-keygen -lf ~/.ssh/id_ed25519.pub
+```
+
+然后把公钥贴到 GitHub：
+
+1. 打开 https://github.com/settings/ssh/new
+2. Title 填机器名（如 `VM-0-13-ubuntu`）
+3. Key type 保持 `Authentication Key`
+4. Key 粘贴上一步 `cat` 出来的**完整一行**
+5. 点 **Add SSH key**
+
+验证是否打通：
+
+```bash
+ssh -T git@github.com
+# 成功输出：Hi <username>! You've successfully authenticated,
+#           but GitHub does not provide shell access.
+```
+
+> 出现 `does not provide shell access` 是**成功**标志，不是错误。GitHub 的 SSH 端点只允许执行 `git-upload-pack` / `git-receive-pack` 这类子命令，不提供交互式 shell。
+
+### 二、原理：SSH 推送到底发生了什么
+
+理解这几层，遇到问题就不用猜。
+
+**第 1 层：非对称加密，私钥永不出本机**
+
+`ssh-keygen` 生成一对数学上配对的密钥：
+
+| 文件 | 位置 | 作用 | 能否外传 |
+|---|---|---|---|
+| `id_ed25519` | 本机 `~/.ssh/`，权限必须 600 | **私钥**，用于签名 | 绝对不行 |
+| `id_ed25519.pub` | 上传到 GitHub | **公钥**，用于验签 | 可以公开 |
+
+公钥推不出私钥（ed25519 基于 Ed25519 椭圆曲线离散对数，目前无可行攻击）。所以公钥挂在 GitHub 上是安全的，私钥泄露才是灾难。
+
+⚠️ 注意方向别搞反：`~/.ssh/authorized_keys` 是**别人登录本机**用的；`~/.ssh/id_ed25519.pub` 是**本机登录 GitHub**用的。两者方向完全相反。
+
+**第 2 层：握手过程（challenge-response）**
+
+`git push` 时 git 并不自己实现加密，它只是调用系统 `ssh` 命令建立一条隧道。握手大致是：
+
+1. **服务端身份验证**：客户端拿到 github.com 的主机公钥，与 `~/.ssh/known_hosts` 里存的指纹比对。首次连接会问 `Are you sure you want to continue connecting?`，这就是 TOFU（Trust On First Use）——防中间人。指纹对不上会直接 `Host key verification failed`。
+2. **客户端身份验证**：服务端从你账号下的公钥列表里挑一个，发一段随机挑战（challenge）。只有持有对应私钥的一方能正确响应。
+3. **验证通过后**，服务端确认"这个连接属于 YongOnTheRoad"，随后执行 git 子命令。
+
+全程**私钥不经过网络**，网络上流动的只有签名和随机数。所以即使链路被完整监听，也拿不到能复用的凭据——这是 SSH 比 token 更抗泄露的根本原因。
+
+**第 3 层：git 协议跑在 SSH 通道里**
+
+认证完成后，两边通过 SSH 通道交换 git 数据：
+
+- 推送 → 服务端执行 `git-receive-pack 'YongOnTheRoad/housePrice.git'`
+- 拉取 → 服务端执行 `git-upload-pack 'YongOnTheRoad/housePrice.git'`
+
+推送内容被打包成一个 **packfile**（压缩的对象集合 + 提交/树/标签引用），经通道传过去，服务端解包、校验、更新 `refs/heads/main`。
+
+远端格式 `git@github.com:YongOnTheRoad/housePrice.git` 里：`git` 是**用户名**（所有 GitHub 用户都叫 git），真正的账号身份由密钥决定；冒号后是路径，等价于 `ssh://git@github.com/YongOnTheRoad/housePrice.git`。
+
+**第 4 层：为什么弃用 token**
+
+| 对比项 | HTTPS + PAT | SSH 密钥 |
+|---|---|---|
+| 凭据形态 | 一个可复制的长字符串 | 私钥文件 + 签名 |
+| 泄露后果 | 谁拿到谁就能操作仓库，直到被撤销 | 私钥不外传，链路上无可用凭据 |
+| 落盘风险 | 易被写进 `.git/config`、`~/.git-credentials`、shell history、CI 日志 | 私钥单文件，权限 600，位置固定 |
+| 被扫描吊销 | GitHub secret scanning 一旦发现公开泄露会**自动吊销**，正在跑的任务会突然 401 | 不涉及 |
+| 长期维护 | 需记过期时间、按仓库配权限、定期轮换 | 配一次长期有效 |
+| 免密体验 | 需 `credential.helper` 才能免重复输入 | `ssh-agent` 原生支持 |
+
+之前就是栽在这上面：token 明文出现在对话/日志里，几分钟后同一把 token 从 HTTP 200 变成 401 `Bad Credentials`，任务中断且难以自证原因。SSH 没有这个攻击面。
+
+### 三、场景 A：本地已有代码，远端是空仓库
 
 ```bash
 cd /home/ubuntu/program/house_price
@@ -83,10 +167,10 @@ git init -b main
 git config user.name "YongOnTheRoad"
 git config user.email "YongOnTheRoad@users.noreply.github.com"
 
-# 3. 关联远端，并确认
+# 3. 关联远端，用 SSH 地址
 #    （已有 origin 时跳过 add，用 git remote -v 检查，
-#     地址不对就用 git remote set-url origin <url> 改）
-git remote add origin https://github.com/YongOnTheRoad/housePrice.git
+#     地址不对就用 git remote set-url origin git@github.com:YongOnTheRoad/housePrice.git 改）
+git remote add origin git@github.com:YongOnTheRoad/housePrice.git
 git remote -v
 
 # 4. 把 .gitignore 之外的文件加入暂存区，确认将要提交的内容
@@ -100,89 +184,93 @@ git commit -m "feat: 初始化 Django 房价展示项目"
 git push -u origin main
 ```
 
-### 场景 B：先克隆仓库，再改代码（推荐，团队协作/已有提交时）
+`-u`（等同 `--set-upstream`）的作用是记下"本地 main 跟踪 origin/main"，之后直接 `git push` / `git pull` 不用再写远端和分支名。
+
+### 四、场景 B：先克隆仓库，再改代码（推荐）
 
 ```bash
 cd /home/ubuntu/program
-git clone https://github.com/YongOnTheRoad/housePrice.git
+git clone git@github.com:YongOnTheRoad/housePrice.git
 cd housePrice
 
 # 后续每次改完代码：
 git status
 git add -A                     # 或 git add <具体文件>
 git commit -m "fix: 修复xx问题"
-git pull --rebase origin main  # 先同步远端，避免冲突
+git pull --rebase origin main  # 先同步远端，避免 non-fast-forward
 git push origin main
 ```
 
-### 认证方式（HTTPS 推送必须带凭据）
-
-GitHub 从 2021 年起**不再支持账号密码**推送，`Password authentication is not supported` 就是踩到这个坑。任选一种：
-
-**方式 1：Personal Access Token（最省事）**
-
-1. GitHub → Settings → Developer settings → Personal access tokens，新建 token（fine-grained 只勾选该仓库的 Contents: Read and write，或 classic 勾 `repo`）
-2. 推送时用户名填 GitHub 用户名，密码处粘贴 token：
+### 五、验证与排查
 
 ```bash
-git push -u origin main
-# Username for 'https://github.com': YongOnTheRoad
-# Password for 'https://YongOnTheRoad@github.com': <粘贴 token>
-```
-
-3. 想免重复输入，用凭据缓存（token 会明文存在 `~/.git-credentials`，注意机器安全）：
-
-```bash
-git config --global credential.helper store
-```
-
-或在 URL 里直接带 token（同样会落盘到 `.git/config`，**不建议**提交到共享环境）：
-
-```bash
-git remote set-url origin https://<username>:<token>@github.com/YongOnTheRoad/housePrice.git
-```
-
-无交互环境（CI/脚本）可用一次性 askpass，避免 token 写进磁盘配置：
-
-```bash
-cat > /tmp/askpass.sh <<'EOF'
-#!/bin/sh
-case "$1" in
-  *sername*) printf '%s\n' "YongOnTheRoad" ;;
-  *) printf '%s\n' "<token>" ;;
-esac
-EOF
-chmod 700 /tmp/askpass.sh
-GIT_ASKPASS=/tmp/askpass.sh GIT_TERMINAL_PROMPT=0 git push -u origin main
-rm -f /tmp/askpass.sh
-```
-
-**方式 2：SSH 密钥（长期使用推荐）**
-
-```bash
-ssh-keygen -t ed25519 -C "your@email.com"      # 一路回车，默认 ~/.ssh/id_ed25519
-cat ~/.ssh/id_ed25519.pub                      # 复制公钥内容
-# 粘贴到 GitHub → Settings → SSH and GPG keys → New SSH key
-git remote set-url origin git@github.com:YongOnTheRoad/housePrice.git
-ssh -T git@github.com                          # 出现 successfully authenticated 即可
-git push -u origin main
-```
-
-### 常用排查
-
-```bash
-git remote -v                  # 远端地址对不对
+ssh -T git@github.com          # 认证是否通过（成功见上文）
+ssh -vT git@github.com         # 逐行看握手过程，定位卡在哪一层
+git remote -v                  # 确认是 git@github.com:... 而非 https://
 git branch -avv                # 本地分支有没有跟踪 origin/main
 git log --oneline -5           # 提交历史
 git push -u origin main -v     # 推送失败时看详细过程
 ```
 
-- `Authentication failed` / `Invalid username or token`：token 过期或复制不全，重新生成
-- `Updates were rejected because the remote contains work...`：远端已有新提交，先 `git pull --rebase origin main` 再推
-- `src refspec main does not match any`：还没提交，先 `git add -A && git commit`
-- `Permission denied (publickey)`：SSH 公钥没加到 GitHub，或 remote 还是 HTTPS 地址
+常见问题对照：
 
-> ⚠️ 不要把 token 硬编码进 README、代码或提交历史。若已泄露，立即到 GitHub 撤销并重新生成。
+- `Permission denied (publickey)`
+ 说明服务端没认到你的密钥。三种原因：公钥没加到 GitHub；`ssh-add -l` 里没有这把 key；`~/.ssh/config` 里 `IdentityFile` 指错。排查用 `ssh -vT git@github.com`，看 `Offering public key:` 那行报的是哪个指纹。
+- `Host key verification failed`
+ github.com 的主机指纹变了（或被中间人替换）。先 `ssh-keygen -R github.com` 清掉旧记录再连，但**一定要核对新指纹**是否与 GitHub 官方公布的一致。
+- `WARNING: UNPROTECTED PRIVATE KEY FILE`
+ 私钥权限太宽。`chmod 600 ~/.ssh/id_ed25519` 即可。ssh 会主动拒绝使用任何组/其他用户可读的私钥。
+- `Updates were rejected because the remote contains work...`
+ 远端有新提交，先 `git pull --rebase origin main` 再推。
+- `src refspec main does not match any`
+ 还没提交，先 `git add -A && git commit`。
+- `Connection timed out` / `Failed to connect to github.com port 443 after N ms`
+ 网络或 DNS 问题，见下一条。
+- **连接建立后长时间无响应，最后超时**
+ 典型 DNS 投毒症状：解析到一个能完成 TLS 握手、但之后不再回数据的**黑洞 IP**。核对方式：
+ ```bash
+ getent hosts github.com            # 系统解析结果
+ dig +short github.com @8.8.8.8     # 公共 DNS 结果
+ ```
+ 两者不一致，就以公共 DNS 的 IP 为准验证：
+ ```bash
+ curl -sS --resolve github.com:443:<正确IP> -o /dev/null \
+   -w "%{http_code}/%{time_total}s\n" \
+   "https://github.com/YongOnTheRoad/housePrice.git/info/refs?service=git-upload-pack"
+ ```
+ 修复：`sudo resolvectl flush-caches`，仍不行则 `sudo resolvectl dns <网卡名> 8.8.8.8 1.1.1.1`。
+
+### 六、可选配置：`~/.ssh/config`
+
+多密钥、多账号或需要保活时，写一份配置省掉所有参数：
+
+```
+Host github.com
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/id_ed25519
+    IdentitiesOnly yes        # 只提供指定密钥，避免服务端因密钥过多拒绝
+    ServerAliveInterval 30    # 每 30 秒发心跳，防长连接被中间设备掐断
+    ServerAliveCountMax 3
+```
+
+若 22 端口被网络封锁（企业网/校园网常见），GitHub 提供 443 端口回退，把上面 `Host` 段的前两行改成：
+
+```
+Host github.com
+    HostName ssh.github.com
+    Port 443
+```
+
+验证：`ssh -T git@github.com` 仍应返回 successfully authenticated。
+
+### 七、安全清单
+
+- 私钥 `~/.ssh/id_ed25519` 权限必须是 `600`，永不外传、不进仓库、不贴聊天窗口
+- 公钥可以随便发，泄露无害
+- 给密钥设口令（生成时去掉 `-N ""`），再用 `ssh-agent` 缓存，兼顾安全与免密
+- 换机器/怀疑泄露：GitHub → Settings → SSH and GPG keys 删除对应公钥，重新生成即可，旧密钥立即失效
+- 只授权单一用途的 deploy key（仓库 → Settings → Deploy keys，可勾选只读）给 CI，不要用个人密钥
 
 ## 技术栈
 
