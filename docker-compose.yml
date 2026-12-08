@@ -8,7 +8,8 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-http://mirrors.tencentyun.com/pypi/simple}
         PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-mirrors.tencentyun.com}
     image: houseprice:latest
-    container_name: houseprice-web
+    # 不写死 container_name，由 compose 按项目名生成，
+    # 这样同一台机器可以并行跑多套（不同 HOST_PORT 即可）
     restart: unless-stopped
     ports:
       - "${HOST_PORT:-8000}:8000"
