@@ -528,6 +528,28 @@ Host github.com
 - 换机器/怀疑泄露：GitHub → Settings → SSH and GPG keys 删除对应公钥，重新生成即可，旧密钥立即失效
 - 只授权单一用途的 deploy key（仓库 → Settings → Deploy keys，可勾选只读）给 CI，不要用个人密钥
 
+## 数据采集（REQ-001 南京网上房地产）
+
+`web/njhouse.py`、`web/njhouse_parse.py` 与管理命令 `scan_njhouse` / `crawl_njhouse` 组成官方数据采集管道，数据落在本地 SQLite 三张表 `raw_monthly_deal`、`crawl_log`、`dim_house_type`（模型见 `web/models.py`）。口径约定与验收文档见 `program_plans/001_*.md`。
+
+```powershell
+# 1) 扫描“市场行情”栏目列表 -> data/njhouse/source_index.{json,csv}（AC-2 可追溯月份清单）
+.\.venv\Scripts\python.exe manage.py scan_njhouse
+
+# 2) 采集入库：单期（按起始月 YYYY-MM）/ 全量回溯 / 同时归档图表
+.\.venv\Scripts\python.exe manage.py crawl_njhouse --period 2026-04
+.\.venv\Scripts\python.exe manage.py crawl_njhouse --all
+.\.venv\Scripts\python.exe manage.py crawl_njhouse --period 2026-04 --archive-images
+
+# 3) 人工录入兜底（CSV 模板：data/njhouse/manual_template.csv）
+.\.venv\Scripts\python.exe manage.py crawl_njhouse --manual-csv data\njhouse\manual_template.csv
+
+# 4) 自动化测试（解析器 / 校验点 / 失败不阻断 / 重试告警 / 人工兜底）
+.\.venv\Scripts\python.exe manage.py test web
+```
+
+约束：仅采集官方公开页面；请求间隔 ≥ 3 秒，失败重试 3 次；`house_type` 保留平台原文用词；平台不公布绝对均价，`avg_price` 为空表示 not_published。
+
 ## 技术栈
 
 - Python 3.12

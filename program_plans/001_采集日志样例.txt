@@ -1,0 +1,18 @@
+REQ-001 采集日志样例（crawl_log 表最近 12 条，导出时间 2026-12-25）
+====================================================================================================
+period_label status   records started_at                        finished_at                       source_url / error
+----------------------------------------------------------------------------------------------------
+manual       success  348     2026-12-25 11:57:30.769428  2026-12-25 11:57:30.769428  manual_district_all.csv
+manual       success  36      2026-12-21 04:56:00.183722  2026-12-21 04:56:00.183722  manual_district_2026Q1Q2.csv
+5-5          success  6       2026-12-21 04:55:10.623937  2026-12-21 04:55:31.823499  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859dd8b52e019ef74661bf1c15&categoryid=23
+3-3          success  6       2026-12-21 04:54:42.016142  2026-12-21 04:55:03.591098  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859dd42972019dd8127b5a00bb&categoryid=23
+4-4          success  6       2026-12-21 04:36:47.158192  2026-12-21 04:37:06.205573  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859dd8b52e019e49d1f7870b1d&categoryid=23
+10-10        success  6       2026-12-21 04:36:36.158035  2026-12-21 04:36:36.232071  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859fa81d8901a1d3fe651c34d0&categoryid=23
+9-9          success  6       2026-12-21 04:36:36.075869  2026-12-21 04:36:36.148195  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859fa81d8901a180b64c482d87&categoryid=23
+8-8          success  6       2026-12-21 04:36:35.988207  2026-12-21 04:36:36.063997  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859fa81d8901a0f70981312050&categoryid=23
+7-7          success  6       2026-12-21 04:36:35.900187  2026-12-21 04:36:35.975755  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859fa81d8901a032ccaa1a0ce2&categoryid=23
+6-6          success  6       2026-12-21 04:36:35.814485  2026-12-21 04:36:35.890058  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859dd8b52e019fa7575e3a2b70&categoryid=23
+5-5          success  6       2026-12-21 04:36:35.729446  2026-12-21 04:36:35.803474  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859dd8b52e019ef74661bf1c15&categoryid=23
+4-4          success  6       2026-12-21 04:36:35.711434  2026-12-21 04:36:35.718133  https://www.njhouse.com.cn/xwzxDetail.html?contentid=40286e859dd8b52e019e49d1f7870b1d&categoryid=23
+----------------------------------------------------------------------------------------------------
+合计日志 35 条：成功 35 条，失败 0 条（含 2 条人工导入日志：历史 36 条旧 CSV 日志 + 全量 348 条 CSV 日志）
