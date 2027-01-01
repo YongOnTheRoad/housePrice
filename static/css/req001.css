@@ -1,0 +1,171 @@
+/* REQ-001 南京网上房地产数据统计页（复用 style.css 变量与基础样式） */
+
+.stats-hero {
+  background: linear-gradient(135deg, #ffffff 0%, #f5f8ff 58%, #e9f1ff 100%);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 30px 34px;
+  box-shadow: var(--shadow);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 18px;
+  flex-wrap: wrap;
+}
+.stats-hero h1 {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -.6px;
+  color: var(--ink);
+}
+.auto-refresh-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .82);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.auto-refresh-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, .14);
+  flex: none;
+}
+.auto-refresh-pill.is-updating { color: #1d4ed8; border-color: #bfdbfe; background: #eff6ff; }
+.auto-refresh-pill.is-updating .auto-refresh-dot {
+  background: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .18);
+  animation: auto-refresh-pulse 1s ease-in-out infinite;
+}
+@keyframes auto-refresh-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
+}
+
+.req-kpis {
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  gap: 14px; margin-top: 18px;
+}
+.kpi {
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow);
+}
+.kpi-label { font-size: 12.5px; color: var(--ink-3); }
+.kpi-value {
+  font-size: 24px; font-weight: 800; letter-spacing: -.5px;
+  margin: 4px 0 2px; font-variant-numeric: tabular-nums;
+}
+.kpi-value small { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-left: 3px; }
+.kpi-sub { font-size: 12px; color: var(--ink-2); line-height: 1.65; }
+
+.req-section { margin-top: 18px; }
+
+/* ---------- 折线图 ---------- */
+.chart-stack { display: grid; grid-template-columns: 1fr; gap: 18px; margin-top: 18px; }
+.chart-note { margin: 10px 2px 0; }
+.chart-card .trend-svg { width: 100%; height: auto; display: block; }
+.chart-card .card-head { margin-bottom: 8px; }
+.axis-label { font-size: 11px; fill: #98a2b3; font-variant-numeric: tabular-nums; }
+.point-label { font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+/* ---------- 表格 ---------- */
+.wrap-cell {
+  white-space: normal !important; line-height: 1.65;
+  color: var(--ink-2); min-width: 280px;
+}
+.evidence-cell { min-width: 240px; max-width: 420px; }
+.num { text-align: center; font-variant-numeric: tabular-nums; }
+
+.data-table { font-size: 12.8px; }
+.data-table th, .data-table td { padding: 9px 10px; }
+.data-table thead th {
+  background: #f8fafc;
+  color: #667085;
+  font-weight: 600;
+  text-align: center;
+  vertical-align: middle;
+  white-space: pre-line;
+  line-height: 1.45;
+  border-bottom: 1px solid var(--line);
+}
+.data-table .col-period { text-align: left; width: 112px; white-space: nowrap; }
+.latest-table thead th { text-align: left; }
+.latest-table thead th.num { text-align: center; }
+.latest-table .td-name { padding-left: 10px; }
+.data-table tbody td { border-bottom: 1px solid #f2f4f7; }
+.data-table tbody tr:last-child td { border-bottom: 0; }
+.data-table tbody tr:hover td { background: #f8fbff; }
+.data-table .row-latest td { background: #f3f7ff; font-weight: 650; }
+.data-table .row-latest:hover td { background: #eaf2ff; }
+.cell-missing { color: #c0c6d0; font-weight: 400; }
+.derived-mark { color: #b45309; font-size: 0.72em; font-weight: 700; margin-left: 2px; vertical-align: super; line-height: 0; }
+.period-link { color: inherit; text-decoration: none; border-bottom: 1px dashed transparent; }
+.period-link:hover { color: #2563eb; border-bottom-color: currentColor; }
+.row-tag {
+  display: inline-block; margin-left: 6px; padding: 1px 6px;
+  font-size: 10.5px; font-weight: 600; line-height: 1.5;
+  color: #667085; background: #f2f4f7; border-radius: 4px; vertical-align: 1px;
+}
+.row-tag.warn { color: #b45309; background: #fff4e5; }
+
+.table-meta { font-size: 12.5px; color: var(--ink-2); margin: -6px 0 10px; line-height: 1.6; }
+.district-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px;
+  margin: 0 0 10px; font-size: 12.5px; color: var(--ink-2);
+}
+.district-toolbar label { display: inline-flex; align-items: center; gap: 6px; }
+.district-toolbar select {
+  font: inherit; color: var(--ink); background: #fff;
+  border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px;
+}
+.toolbar-hint { color: var(--ink-3); font-size: 12px; }
+
+.district-scroll { max-height: 620px; overflow: auto; }
+.district-table th, .district-table td { padding: 7px 6px; font-size: 12px; white-space: nowrap; }
+.district-table thead th {
+  white-space: nowrap; font-size: 11.5px;
+  position: sticky; top: 0; z-index: 2; background: #f8fafc;
+  box-shadow: 0 1px 0 var(--line);
+}
+.district-table .col-city { border-left: 1px dashed #d5dfec; }
+.district-table .col-period {
+  position: sticky; left: 0; z-index: 1;
+  background: #fff; box-shadow: 1px 0 0 var(--line);
+}
+.district-table thead .col-period { z-index: 4; background: #f8fafc; }
+.district-table .row-latest .col-period { background: #f3f7ff; }
+
+.status-pill {
+  display: inline-block; font-size: 11.5px; font-weight: 600;
+  padding: 2px 8px; border-radius: 6px; white-space: nowrap;
+  background: #f2f4f7; color: var(--ink-2);
+}
+.st-ok { background: #eff8ff; color: #175cd3; }
+.st-manual { background: #f0fdf4; color: #15803d; }
+.st-not_published { background: #f2f4f7; color: #475467; }
+.st-failed { background: #fef3f2; color: #b42318; }
+
+.note { margin: 12px 0 0; font-size: 12px; color: var(--ink-3); line-height: 1.75; }
+.empty-state {
+  padding: 18px 10px !important; color: var(--ink-3);
+  font-size: 13px; text-align: center; white-space: normal;
+}
+
+@media (max-width: 1080px) {
+  .req-kpis { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 860px) {
+  .stats-hero { padding: 22px 20px; }
+  .stats-hero h1 { font-size: 24px; }
+  .req-kpis { grid-template-columns: 1fr; }
+  .chart-card .card-head { flex-direction: column; align-items: flex-start; gap: 4px; }
+}

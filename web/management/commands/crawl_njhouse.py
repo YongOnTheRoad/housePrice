@@ -1,5 +1,8 @@
 """Django 管理命令：采集南京网上房地产“市场行情”月度数据并落库（REQ-001）。
 
+写库策略：当前表 raw_monthly_deal 始终保存最新值；同键旧值及每次变更
+都会追加到 raw_monthly_deal_history（只增不删），满足“旧数据保留不删”。
+
 用法示例：
     python manage.py crawl_njhouse --period 2026-04          # 抓取单个统计期（按起始月 YYYY-MM 匹配）
     python manage.py crawl_njhouse --all                     # 全量回溯抓取全部月度/合并篇
@@ -18,6 +21,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from web import njhouse, njhouse_parse
+from web.deal_store import save_deal_with_history
 from web.models import CrawlLog, HouseTypeDimension, RawMonthlyDeal
 
 BASE_DIR = Path(settings.BASE_DIR)
@@ -101,12 +105,15 @@ class Command(BaseCommand):
 
         saved = 0
         for r in recs:
-            RawMonthlyDeal.objects.update_or_create(
-                period_start=it.period_start,
-                period_end=it.period_end,
-                district=r.district,
-                house_type=r.house_type,
-                stage=r.stage,
+            # 写库前先留旧值快照：新值覆盖当前表，旧值永久保留在 raw_monthly_deal_history
+            save_deal_with_history(
+                lookup={
+                    "period_start": it.period_start,
+                    "period_end": it.period_end,
+                    "district": r.district,
+                    "house_type": r.house_type,
+                    "stage": r.stage,
+                },
                 defaults={
                     "period_label": it.period_label,
                     "deal_count": r.deal_count,
@@ -204,12 +211,19 @@ class Command(BaseCommand):
                 if status == RawMonthlyDeal.STATUS_NOT_PUBLISHED and not evidence:
                     raise CommandError(f"第 {i} 行 data_status=not_published 必须填写 evidence 说明")
 
-                obj, created = RawMonthlyDeal.objects.update_or_create(
-                    period_start=row["period_start"].strip(), period_end=row["period_end"].strip(),
-                    district=row["district"].strip(), house_type=row["house_type"].strip(), stage=row["stage"].strip(),
+                obj, created, _changed = save_deal_with_history(
+                    lookup={
+                        "period_start": row["period_start"].strip(),
+                        "period_end": row["period_end"].strip(),
+                        "district": row["district"].strip(),
+                        "house_type": row["house_type"].strip(),
+                        "stage": row["stage"].strip(),
+                    },
                     defaults={
                         "period_label": row["period_label"].strip(),
-                        "deal_count": deal_count, "deal_area": deal_area, "avg_price": avg_price,
+                        "deal_count": deal_count,
+                        "deal_area": deal_area,
+                        "avg_price": avg_price,
                         "unit": (row.get("unit") or "").strip(),
                         "data_status": status,
                         "evidence": evidence,

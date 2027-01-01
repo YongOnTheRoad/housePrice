@@ -1,0 +1,367 @@
+{% load static %}<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>南京网上房地产数据统计结果 - 房价数据看板</title>
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  <link rel="stylesheet" href="{% static 'css/req001.css' %}">
+</head>
+<body data-req001-version="{{ data_version }}" data-req001-version-url="{% url 'web:req001_version' %}" data-req001-events-url="{% url 'web:req001_events' %}">
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand">
+        <span class="logo">🏠</span>
+        <span class="brand-name">房价数据看板</span>
+        <span class="tag">REQ-001</span>
+      </div>
+      <nav class="city-nav">
+        <a class="city-link" href="{% url 'web:index' %}">演示看板</a>
+        <a class="city-link active" href="{% url 'web:req001' %}">南京数据统计</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="stats-hero">
+      <h1>南京网上房地产数据统计结果</h1>
+      <div class="auto-refresh-pill" id="auto-refresh-pill" title="保留一条长连接，不轮询；爬虫任务执行完成后由任务通知页面，自动刷新一次">
+        <span class="auto-refresh-dot"></span>
+        <span id="auto-refresh-text">自动更新已开启 · 爬虫任务完成后同步{% if data_updated_at %} · 最近更新 {{ data_updated_at }}{% endif %}</span>
+      </div>
+    </section>
+
+    <section class="req-kpis">
+      <div class="kpi">
+        <div class="kpi-label">统计期覆盖</div>
+        <div class="kpi-value">{{ coverage.period_count }}<small>个统计期</small></div>
+        <div class="kpi-sub">{{ coverage.start }} ～ {{ coverage.end }}<br>覆盖 {{ coverage.month_count }} 个月 · 缺失 {{ coverage.missing|length }} 个月</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">入库数据记录</div>
+        <div class="kpi-value">{{ total }}<small>条</small></div>
+        <div class="kpi-sub">全市级 {{ city_count }} 条 · 区级 {{ district_count }} 条</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">有值记录</div>
+        <div class="kpi-value">{{ valued_count }}<small>条</small></div>
+        <div class="kpi-sub">采集成功 {{ status_counts.ok }} · 人工录入 {{ status_counts.manual }} · 平台未公布 {{ status_counts.not_published }} · 失败 {{ status_counts.failed }}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">最新统计期</div>
+        <div class="kpi-value">{% if latest_period %}{{ latest_period.period_start }}{% else %}—{% endif %}</div>
+        <div class="kpi-sub">{% if latest_period %}{{ latest_period.period_start }} ～ {{ latest_period.period_end }} · 全市级 {{ latest_rows|length }} 条记录{% else %}暂无数据{% endif %}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">区级套数覆盖</div>
+        <div class="kpi-value">{{ district_stats.filled }}<small>/ {{ district_stats.expected }} 格</small></div>
+        <div class="kpi-sub">人工录入 {{ district_stats.manual }} · 平台未公布 {{ district_stats.not_published }} · 待录入 {{ district_stats.missing }}</div>
+      </div>
+    </section>
+
+    <section class="chart-stack">
+      {% for chart in charts %}
+        <div class="card chart-card">
+          <div class="card-head">
+            <h2>{{ chart.title }}</h2>
+            <span class="card-sub">
+              {% if chart.has_data %}区间 {{ chart.min }} ～ {{ chart.max }} {{ chart.unit }} · 数值标注于各数据点{% if chart.has_derived %} · 虚线点为 12 区读图汇总估算{% endif %}{% else %}暂无数据{% endif %}
+            </span>
+          </div>
+          {% if chart.has_data %}
+            <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" class="trend-svg" role="img" aria-label="{{ chart.title }}">
+              {% for t in chart.y_ticks %}
+                <line x1="{{ chart.plot_left }}" y1="{{ t.y }}" x2="{{ chart.plot_right }}" y2="{{ t.y }}" stroke="#eef2f6" stroke-width="1"/>
+                <text x="56" y="{{ t.y }}" dy="4" text-anchor="end" class="axis-label">{{ t.label }}</text>
+              {% endfor %}
+              {% for x in chart.x_labels %}
+                <text x="{{ x.x }}" y="318" text-anchor="middle" class="axis-label">{{ x.text }}</text>
+              {% endfor %}
+              {% for pl in chart.polylines %}
+                <polyline points="{{ pl }}" fill="none" stroke="{{ chart.color }}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+              {% endfor %}
+              {% for pl in chart.derived_polylines %}
+                <polyline points="{{ pl }}" fill="none" stroke="{{ chart.color }}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 4" opacity="0.8"/>
+              {% endfor %}
+              {% for p in chart.dots %}
+                <circle cx="{{ p.x }}" cy="{{ p.y }}" r="{% if p.derived %}4.7{% else %}4.2{% endif %}" fill="#ffffff" stroke="{{ chart.color }}" stroke-width="2.2"{% if p.derived %} stroke-dasharray="2.2 1.6" class="point-derived"{% endif %}>
+                  <title>{{ p.title }}</title>
+                </circle>
+                <text x="{{ p.label_x }}" y="{{ p.label_y }}" text-anchor="{{ p.anchor }}" class="point-label" fill="{{ chart.color }}">{{ p.value_text }}</text>
+              {% endfor %}
+            </svg>
+          {% else %}
+            <p class="empty-state">暂无数据</p>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </section>
+
+    <p class="note chart-note">折线图说明：各数据点上方直接标注当月数值（面积保留 1 位小数、套数取整，完整两位小数见下方明细表）；平台未公布或未收录的月份在图上断开、不补点，对应数值在明细表中以“—”表示。其中“全市二手住宅成交套数”2024-11、2024-12、2025-01、2025-02 四个点为 12 区读图值汇总回填（约 ±5%），以虚线线段和虚线描边圆点标出，不代表平台直接公布值。</p>
+
+    <section class="card req-section">
+      <div class="card-head">
+        <h2>最新统计期全市数据{% if latest_period %}：{{ latest_period.period_start }}（{{ latest_period.period_label }}）{% endif %}</h2>
+        <span class="card-sub">来源：平台月度分析原文解析入库{% if latest_source_url %} · <a class="period-link" href="{{ latest_source_url }}" target="_blank" rel="noopener">查看原文</a>{% endif %}</span>
+      </div>
+      {% if latest_rows %}
+        <div class="table-scroll">
+          <table class="data-table latest-table">
+            <thead>
+              <tr>
+                <th>房屋类型</th><th>阶段</th><th class="num">套数<br>（套）</th><th class="num">面积<br>（万㎡）</th>
+                <th>状态</th><th>原文依据（摘要）</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in latest_rows %}
+                <tr>
+                  <td class="td-name">{{ r.house_type }}</td>
+                  <td>{{ r.stage }}</td>
+                  <td class="num">{% if r.deal_count is not None %}{{ r.deal_count }}{% else %}—{% endif %}</td>
+                  <td class="num">{% if r.deal_area is not None %}{{ r.deal_area }}{% else %}—{% endif %}</td>
+                  <td><span class="status-pill st-{{ r.data_status }}">{{ r.status_label }}</span></td>
+                  <td class="wrap-cell evidence-cell" title="{{ r.evidence }}">{{ r.evidence|truncatechars:56 }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="empty-state">库中暂无数据</p>
+      {% endif %}
+      <p class="note">说明：平台不公布绝对成交均价；现有数据只有成交套数与成交面积，套数 ÷ 面积得到的是套均面积（万㎡/套），没有成交金额或绝对价格，<strong>无法计算成交均价</strong>，因此本表不展示均价列。“平台未公布”表示原文只有定性描述、无绝对值（如部分月份二手住宅成交）。</p>
+    </section>
+
+    <section class="card req-section">
+      <div class="card-head">
+        <h2>全市月度供应数据明细</h2>
+        <span class="card-sub">{{ coverage.period_count }} 个统计期 · 最新在前 · 单位见各列表头 · 点击统计期查看原文</span>
+      </div>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-period">统计期</th>
+              {% for col in supply_column_labels %}<th class="num">{{ col }}</th>{% endfor %}
+              <th class="num">分项合计<br>（万㎡）</th>
+              <th class="num">尾差<br>（万㎡）</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in supply_rows %}
+              <tr class="{% if forloop.first %}row-latest{% endif %}">
+                <td class="td-name col-period">{% if row.source_url %}<a class="period-link" href="{{ row.source_url }}" target="_blank" rel="noopener" title="查看平台原文">{{ row.period_start }}{% if row.period_end != row.period_start %} ～ {{ row.period_end }}{% endif %}</a>{% else %}{{ row.period_start }}{% if row.period_end != row.period_start %} ～ {{ row.period_end }}{% endif %}{% endif %}</td>
+                {% for c in row.cells %}<td class="num{% if c.missing %} cell-missing{% endif %}" title="{{ c.title }}">{{ c.text }}{% if c.derived %}<sup class="derived-mark" aria-label="计算回填">*</sup>{% endif %}</td>{% endfor %}
+                <td class="num{% if row.subtotal == '—' %} cell-missing{% endif %}">{{ row.subtotal }}</td>
+                <td class="num{% if row.diff == '—' %} cell-missing{% endif %}">{{ row.diff }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="{{ supply_column_labels|length|add:3 }}" class="empty-state">库中暂无数据</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="note">口径说明：“—”表示该统计期平台未公布或库中暂无该指标；2026-01 为 1—2 月合并统计期（period_start 记为 2026-01）。</p>
+      <p class="note">计算回填：表中数值按平台原文录入；带 <sup class="derived-mark">*</sup> 的“车位储藏室供应面积”为旧版式未单列该项时，按残差倒算：商品房供应面积 − 商品住宅供应面积 − 商业办公供应面积（2024-05、2024-06、2024-08～2025-02）；2024-07 原文未给商品住宅/商业办公分项，无法倒算。倒算月份的分项合计因此等于商品房供应面积、尾差为 0.00。</p>
+      <p class="note">合计与尾差：“分项合计”= 商品住宅供应面积 + 商业办公供应面积 + 车位储藏室供应面积；“尾差”= 分项合计 − 商品房供应面积。非倒算月份个别尾差 ±0.01～0.02 万㎡来自平台原文四舍五入，不是页面计算错误，合计仍以平台公布的“商品房供应面积”为准。</p>
+    </section>
+
+    <section class="card req-section">
+      <div class="card-head">
+        <h2>全市月度成交数据明细</h2>
+        <span class="card-sub">{{ coverage.period_count }} 个统计期 · 最新在前 · 单位见各列表头 · 点击统计期查看原文</span>
+      </div>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-period">统计期</th>
+              {% for col in sale_column_labels %}<th class="num">{{ col }}</th>{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in sale_rows %}
+              <tr class="{% if forloop.first %}row-latest{% endif %}">
+                <td class="td-name col-period">{% if row.source_url %}<a class="period-link" href="{{ row.source_url }}" target="_blank" rel="noopener" title="查看平台原文">{{ row.period_start }}{% if row.period_end != row.period_start %} ～ {{ row.period_end }}{% endif %}</a>{% else %}{{ row.period_start }}{% if row.period_end != row.period_start %} ～ {{ row.period_end }}{% endif %}{% endif %}</td>
+                {% for c in row.cells %}<td class="num{% if c.missing %} cell-missing{% endif %}" title="{{ c.title }}">{{ c.text }}{% if c.derived %}<sup class="derived-mark" aria-label="计算回填">*</sup>{% endif %}</td>{% endfor %}
+              </tr>
+            {% empty %}
+              <tr><td colspan="{{ sale_column_labels|length|add:1 }}" class="empty-state">库中暂无数据</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="note">口径说明：主表列示平台持续公布的二手房 / 二手住宅成交指标；“—”表示该统计期平台未公布或库中暂无该指标。商品住宅成交、商品房成交绝对值仅在少数月份公布，单独列在下方“新房成交数据”表。</p>
+      <p class="note">计算回填：带 <sup class="derived-mark">*</sup> 的“二手住宅成交套数”为平台正文未公布时，由当期 12 区读图值加总回填（2024-11、2024-12、2025-01、2025-02）；区级同为人工读图估算（单区约 ±5%），2024-11 区图疑与 2024-10 重复，该期汇总值仅供参考。</p>
+    </section>
+
+    <section class="card req-section">
+      <div class="card-head">
+        <h2>新房成交数据（平台仅部分月份公布）</h2>
+        <span class="card-sub">{{ new_home_sale_rows|length }} 个统计期有绝对值 · 最新在前 · 单位见各列表头 · 点击统计期查看原文</span>
+      </div>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-period">统计期</th>
+              {% for col in new_home_sale_column_labels %}<th class="num">{{ col }}</th>{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in new_home_sale_rows %}
+              <tr>
+                <td class="td-name col-period">{% if row.source_url %}<a class="period-link" href="{{ row.source_url }}" target="_blank" rel="noopener" title="查看平台原文">{{ row.period_start }}{% if row.period_end != row.period_start %} ～ {{ row.period_end }}{% endif %}</a>{% else %}{{ row.period_start }}{% if row.period_end != row.period_start %} ～ {{ row.period_end }}{% endif %}{% endif %}</td>
+                {% for v in row.values %}<td class="num{% if v == '—' %} cell-missing{% endif %}">{{ v }}</td>{% endfor %}
+              </tr>
+            {% empty %}
+              <tr><td colspan="{{ new_home_sale_column_labels|length|add:1 }}" class="empty-state">库中暂无数据</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="note">
+        说明：平台月度分析正文自 2025-04 起不再公布全市新房（商品房 / 商品住宅）成交绝对套数与面积，只给定性描述和“商品住宅成交主力片区情况（套）”图（片区口径、无全市合计）；2024-05～2024-12 正文同样未公布绝对值。
+        因此其余 {{ new_home_sale_missing_count }} 个统计期无数值，未做估算或编造。已公布的绝对值全部列出：2025-01、2025-02 公布商品房网签成交面积与商品住宅成交套数、面积；2025-03 仅公布商品住宅成交套数 2921 套，未公布面积。
+      </p>
+    </section>
+
+    <section class="card req-section">
+      <div class="card-head">
+        <h2>南京各区二手住宅成交套数明细</h2>
+        <span class="card-sub">单位：套 · {{ coverage.period_count }} 个统计期 × 12 区 · 最新在前</span>
+      </div>
+      <div class="table-meta">
+        已有记录 {{ district_stats.filled }} / {{ district_stats.expected }} 格（人工录入 {{ district_stats.manual }} · 平台未公布 {{ district_stats.not_published }}）· 待录入 {{ district_stats.missing }} 格
+      </div>
+      <div class="district-toolbar">
+        <label>显示统计期
+          <select id="district-period-limit">
+            <option value="999">全部 {{ district_rows|length }} 个统计期</option>
+            <option value="12">近 12 个统计期</option>
+            <option value="6">近 6 个统计期</option>
+          </select>
+        </label>
+        <label>区域筛选
+          <select id="district-filter">
+            <option value="__all__">全部 12 区</option>
+            {% for d in district_columns %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+          </select>
+        </label>
+        <span class="toolbar-hint">表头固定 · 表内滚动查看全部 {{ district_rows|length }} 个统计期 · 点击统计期查看原文</span>
+      </div>
+      <div class="table-scroll district-scroll">
+        <table class="data-table district-table">
+          <thead>
+            <tr>
+              <th class="col-period">统计期</th>
+              {% for d in district_columns %}<th class="num" data-district="{{ d }}">{{ d }}</th>{% endfor %}
+              <th class="num col-city">全市</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in district_rows %}
+              <tr class="{% if row.is_latest %}row-latest{% endif %}">
+                <td class="td-name col-period">{% if row.source_url %}<a class="period-link" href="{{ row.source_url }}" target="_blank" rel="noopener" title="查看平台原文">{{ row.period_start }}{% if row.period_end != row.period_start %} ～ {{ row.period_end }}{% endif %}</a>{% else %}{{ row.period_start }}{% if row.period_end != row.period_start %} ～ {{ row.period_end }}{% endif %}{% endif %}{% if row.no_district_chart %}<span class="row-tag" title="2024-07 原文没有分区套数图，仅公布全市二手住宅 9377 套，无法拆分到区">无区级图</span>{% endif %}{% if row.suspicious_chart %}<span class="row-tag warn" title="2024-11 平台区级配图与 2024-10 几乎一致，疑平台复用 10 月图；该行区级读数及全市汇总值仅供参考">配图异常</span>{% endif %}</td>
+                {% for cell in row.cells %}
+                  <td class="num{% if cell.missing %} cell-missing{% endif %}" data-district="{{ cell.district }}" title="{{ cell.status_label }}">{{ cell.text }}</td>
+                {% endfor %}
+                <td class="num col-city{% if row.city_missing %} cell-missing{% endif %}" title="{% if row.city_missing %}平台未公布{% elif row.city_derived %}12 区读图值汇总计算（约 ±5%）；2024-11 区图疑与 2024-10 重复{% else %}平台公布值{% endif %}">{{ row.city_value }}{% if row.city_derived %}<sup class="derived-mark" aria-label="区汇总计算">*</sup>{% endif %}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="{{ district_columns|length|add:2 }}" class="empty-state">库中暂无数据</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="note">口径说明：区级套数为官方图表读图估算（单区约 ±5%），仅供趋势参考；2024-07 官方未发布区级图（原文仅公布全市二手住宅 9377 套及《2024年1-7月二手住宅成交量价情况》趋势图，没有分区数据），该期各区保留“—”；“—”表示平台未公布或官方合并公布。</p>
+      <p class="note">合并口径：2026-07 起官方图将江北新区（浦口区）合并公布，浦口区列记为“—”，2026-11 同此口径（图仅 11 根柱，江北新区首柱为含浦口区合并值）。</p>
+      <p class="note">全市列：无 <sup class="derived-mark">*</sup> 为平台正文公布的全市二手住宅成交套数；带 <sup class="derived-mark">*</sup> 的为平台未公布时由当期 12 区读图值加总回填（2024-11、2024-12、2025-01、2025-02，约 ±5%），其中 2024-11 平台区级配图疑与 2024-10 重复，该期汇总值仅供参考。2026-11 区级读图按全市 10800 套校准，并将江宁区尾差调减 10 套至 1910 套，使 12 区合计 = 10800 套。</p>
+    </section>
+
+    <p class="disclaimer">
+      注：数据来源为南京网上房地产官网「市场行情」栏目公开页面，统计口径见《001_网上房地产月度数据获取任务》。
+      平台不公布成交均价，本页不展示均价列；页面中的“—”表示平台未公布或官方图已与浦口区合并公布，当前无待录入缺口。
+      带 <sup class="derived-mark">*</sup> 的数值为计算回填或读图汇总估算，口径见各表脚注。本页数据不构成任何购房参考。
+    </p>
+  </main>
+
+  <script>
+    (function () {
+      var limitSel = document.getElementById('district-period-limit');
+      var filterSel = document.getElementById('district-filter');
+      var table = document.querySelector('.district-table');
+      if (!table) return;
+      function applyDistrictView() {
+        var maxRows = limitSel ? parseInt(limitSel.value, 10) : 999;
+        table.querySelectorAll('tbody tr').forEach(function (tr, idx) {
+          tr.style.display = idx < maxRows ? '' : 'none';
+        });
+        var district = filterSel ? filterSel.value : '__all__';
+        table.querySelectorAll('[data-district]').forEach(function (el) {
+          el.style.display = (district === '__all__' || el.getAttribute('data-district') === district) ? '' : 'none';
+        });
+      }
+      if (limitSel) limitSel.addEventListener('change', applyDistrictView);
+      if (filterSel) filterSel.addEventListener('change', applyDistrictView);
+    })();
+
+    (function () {
+      var body = document.body;
+      var currentVersion = body.getAttribute('data-req001-version');
+      var versionUrl = body.getAttribute('data-req001-version-url');
+      var eventsUrl = body.getAttribute('data-req001-events-url');
+      var textEl = document.getElementById('auto-refresh-text');
+      var pillEl = document.getElementById('auto-refresh-pill');
+      if (!currentVersion || !eventsUrl || !window.EventSource) return;
+      var defaultText = textEl ? textEl.textContent : '';
+      var reloading = false;
+
+      function markUpdating() {
+        if (reloading) return;
+        reloading = true;
+        if (pillEl) pillEl.classList.add('is-updating');
+        if (textEl) textEl.textContent = '检测到新数据，正在自动刷新…';
+        window.setTimeout(function () { window.location.reload(); }, 700);
+      }
+
+      // 只在连接建立/重连时核对一次版本（防止断线期间错过通知），不做定时轮询
+      function checkVersionOnce() {
+        if (!versionUrl || reloading) return;
+        fetch(versionUrl + '?_=' + Date.now(), { cache: 'no-store', headers: { 'Accept': 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) {
+            if (data && data.version && data.version !== currentVersion) markUpdating();
+          })
+          .catch(function () {});
+      }
+
+      var source = new EventSource(eventsUrl);
+      source.onopen = function () {
+        if (reloading) return;
+        if (pillEl) pillEl.classList.remove('is-updating');
+        if (textEl) textEl.textContent = defaultText;
+        checkVersionOnce();
+      };
+      source.addEventListener('refresh', function (event) {
+        try {
+          var data = JSON.parse(event.data || '{}');
+          if (data.version && data.version !== currentVersion) markUpdating();
+        } catch (e) {
+          markUpdating();
+        }
+      });
+      source.onerror = function () {
+        if (reloading) return;
+        if (pillEl) pillEl.classList.remove('is-updating');
+        if (textEl) textEl.textContent = '自动更新连接中断，恢复后自动同步';
+      };
+    })();
+  </script>
+
+  <footer class="footer">
+    <div class="wrap">Django 房价数据看板 · 南京网上房地产月度数据统计</div>
+  </footer>
+</body>
+</html>

@@ -118,7 +118,8 @@ docker compose up -d
 | `DJANGO_DEBUG` | `0` | 生产保持 0；设 1 会显示报错详情 |
 | `DJANGO_ALLOWED_HOSTS` | `*` | 逗号分隔，正式环境建议写具体域名 |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | 空 | HTTPS 反代时填 `https://your-domain.com` |
-| `GUNICORN_WORKERS` | `2` | 进程数，经验值 `2 × CPU 核数 + 1` |
+| `GUNICORN_WORKERS` | `1` | **必须为 1**：REQ-001 页面自动更新的 SSE 事件中心在进程内，多 worker 会导致通知随机落空 |
+| `GUNICORN_THREADS` | `8` | gthread 线程数：保证 SSE 长连接不阻塞其他页面请求 |
 | `GUNICORN_TIMEOUT` | `60` | 单请求超时秒数 |
 
 ### 数据持久化
@@ -127,7 +128,9 @@ SQLite 数据库落在 Docker 命名卷 `houseprice-data` 上，挂载到容器 
 
 - `docker compose down` 后重新 `up`，数据还在
 - 重建镜像也不会覆盖数据
+- **首次启动自动初始化**：命名卷为空时，容器会把镜像内 `data/njhouse/seed_db.sqlite3`（当前 30 个统计期、542 条记录）复制为 `/data/db.sqlite3`，然后执行迁移；已有数据的卷不会被覆盖
 - 想备份：`docker run --rm -v houseprice-data:/data -v $PWD:/backup alpine tar czf /backup/db-backup.tar.gz -C /data .`
+- 想全新重置：`docker compose down -v` 后再 `docker compose up -d --build`（会清空线上采集历史，谨慎）
 
 ### 容器内执行管理命令
 
@@ -530,7 +533,12 @@ Host github.com
 
 ## 数据采集（REQ-001 南京网上房地产）
 
-`web/njhouse.py`、`web/njhouse_parse.py` 与管理命令 `scan_njhouse` / `crawl_njhouse` 组成官方数据采集管道，数据落在本地 SQLite 三张表 `raw_monthly_deal`、`crawl_log`、`dim_house_type`（模型见 `web/models.py`）。口径约定与验收文档见 `program_plans/001_*.md`。
+`web/njhouse.py`、`web/njhouse_parse.py` 与管理命令 `scan_njhouse` / `crawl_njhouse` 组成官方数据采集管道，数据落在本地 SQLite 四张表 `raw_monthly_deal`（当前最新值）、`raw_monthly_deal_history`（历史版本，只增不删）、`crawl_log`、`dim_house_type`（模型见 `web/models.py`）。口径约定与验收文档见 `program_plans/001_*.md`。
+
+- **数据统计页**：启动服务后访问 `http://127.0.0.1:8000/req001/`，展示统计概览、带数值标签的 4 张月度折线图、最新统计期数据、全市供应/成交月度明细表、各区二手住宅成交套数数值明细表；首页右上角也有入口。
+- **旧数据保留策略**：`web/deal_store.py` 在写库前先把被替换的旧行复制到 `raw_monthly_deal_history`；新增记 `insert`，字段值变化记 `before_update`（旧值）+ `update`（新值），重复采集值未变不重复留档、不删除任何旧记录。
+- **每月定时采集**：本地 Windows 为任务计划程序 `housePrice-MonthlyCrawl`（每月 15 日 09:00 执行 `scripts\monthly_crawl.cmd`）；云服务器用宿主机 cron 每月 15 日执行 `scripts/monthly_crawl_docker.sh`（在 `web` 容器内跑 `scripts/run_monthly_crawl.py`，参考模板 `deploy/houseprice.cron.example`），流程为扫描列表 → 取最新统计期 → `crawl_njhouse --period <最新期> --archive-images`，日志在 `data/njhouse/logs/` 与 `/var/log/houseprice-crawl.log`。
+- **云服务器 Docker 适配（2027-01-01）**：镜像已包含 `scripts/`、`data/` 与初始数据库快照；容器内 Gunicorn 改为 `gthread` 单 worker × 8 线程，nginx 为 `/req001/events/` 增加 SSE 不缓冲/长连接配置，保证爬虫完成后页面能收到刷新事件。
 
 ```powershell
 # 1) 扫描“市场行情”栏目列表 -> data/njhouse/source_index.{json,csv}（AC-2 可追溯月份清单）

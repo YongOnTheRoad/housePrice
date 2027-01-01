@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 
 
 class HouseTypeDimension(models.Model):
@@ -93,3 +94,47 @@ class CrawlLog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.period_label} {self.status}"
+
+
+class RawMonthlyDealHistory(models.Model):
+    """月度数据历史版本：新增、更新前旧值、更新后新值全部追加留存，只增不删。"""
+
+    CHANGE_BASELINE = "baseline"
+    CHANGE_INSERT = "insert"
+    CHANGE_BEFORE_UPDATE = "before_update"
+    CHANGE_UPDATE = "update"
+    CHANGE_TYPE_CHOICES = [
+        (CHANGE_BASELINE, "基线快照"),
+        (CHANGE_INSERT, "新增版本"),
+        (CHANGE_BEFORE_UPDATE, "更新前旧值"),
+        (CHANGE_UPDATE, "更新后新值"),
+    ]
+
+    period_label = models.CharField("统计阶段", max_length=20)
+    period_start = models.CharField("起始月", max_length=7)
+    period_end = models.CharField("结束月", max_length=7)
+    district = models.CharField("区域", max_length=20)
+    house_type = models.CharField("房屋类型（原文）", max_length=20)
+    stage = models.CharField("阶段", max_length=10)
+    deal_count = models.IntegerField("套数（套）", null=True, blank=True)
+    deal_area = models.DecimalField("面积（万m2）", max_digits=12, decimal_places=2, null=True, blank=True)
+    avg_price = models.DecimalField("均价（元/㎡）", max_digits=12, decimal_places=2, null=True, blank=True)
+    unit = models.CharField("单位说明", max_length=40, blank=True, default="")
+    data_status = models.CharField("数据状态", max_length=20)
+    evidence = models.TextField("原文依据句", blank=True, default="")
+    source_url = models.CharField("来源URL", max_length=500, blank=True, default="")
+    crawl_time = models.DateTimeField("原记录采集时间", null=True, blank=True)
+    captured_at = models.DateTimeField("入档时间", default=timezone.now, db_index=True)
+    change_type = models.CharField("版本类型", max_length=20, choices=CHANGE_TYPE_CHOICES)
+
+    class Meta:
+        db_table = "raw_monthly_deal_history"
+        verbose_name = "月度成交历史版本"
+        verbose_name_plural = "月度成交历史版本"
+        ordering = ["-captured_at", "-id"]
+        indexes = [
+            models.Index(fields=["period_start", "district", "house_type", "stage"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"[{self.change_type}] {self.period_start} {self.district} {self.house_type} {self.stage}"

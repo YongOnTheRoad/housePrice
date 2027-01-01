@@ -1,7 +1,14 @@
-from django.http import Http404, JsonResponse
-from django.shortcuts import render
+import json
+import queue
 
+from django.http import Http404, JsonResponse, StreamingHttpResponse
+from django.shortcuts import render
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_POST
+
+from . import refresh_hub
 from .data import CITIES, DEFAULT_CITY, DEFAULT_REGION, REGION_DATA, get_city_options
+from .req001 import build_dashboard_context, get_data_version_info
 
 
 def index(request):
@@ -62,3 +69,49 @@ def healthz(request):
     只做轻量校验，不查数据库，避免探活本身成为压力来源。
     """
     return JsonResponse({"status": "ok", "service": "houseprice"})
+
+
+def req001_dashboard(request):
+    """REQ-001 南京网上房地产月度数据统计结果页（数据来自 SQLite 业务表）。"""
+    context = build_dashboard_context()
+    info = get_data_version_info()
+    context["data_version"] = info["version"]
+    context["data_updated_at"] = info["updated_at"]
+    return render(request, "web/req001.html", context)
+
+
+def req001_version(request):
+    """轻量数据版本接口：供页面在 SSE 连接建立/重连时核对一次是否有遗漏更新。"""
+    return JsonResponse(get_data_version_info())
+
+
+@require_GET
+def req001_events(request):
+    """SSE 长连接：页面只保持连接，不轮询；爬虫任务完成通知后立即收到刷新事件。"""
+    def event_stream():
+        q = refresh_hub.subscribe()
+        try:
+            yield ": connected\n\n"
+            while True:
+                try:
+                    payload = q.get(timeout=20)
+                except queue.Empty:
+                    yield ": keep-alive\n\n"
+                    continue
+                yield f"event: refresh\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+        finally:
+            refresh_hub.unsubscribe(q)
+
+    resp = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
+    resp["Cache-Control"] = "no-cache, no-transform"
+    resp["X-Accel-Buffering"] = "no"
+    return resp
+
+
+@csrf_exempt
+@require_POST
+def req001_notify(request):
+    """爬虫任务完成后调用：广播一次刷新事件给当前打开着的统计页面。"""
+    info = get_data_version_info()
+    sent = refresh_hub.publish(info)
+    return JsonResponse({"ok": True, "notified": sent, **info})

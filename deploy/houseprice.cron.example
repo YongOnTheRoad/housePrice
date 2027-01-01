@@ -1,0 +1,5 @@
+# 放到 /etc/cron.d/houseprice（文件需以换行结尾，权限 644），路径按实际部署目录调整。
+# 服务器本地时间每月 15 日 09:00 执行一次增量采集（旧数据保留、写历史表、通知页面刷新）。
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+0 9 15 * * root /opt/houseprice/scripts/monthly_crawl_docker.sh >> /var/log/houseprice-crawl.log 2>&1

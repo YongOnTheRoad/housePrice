@@ -14,8 +14,8 @@ CONF_DST="/etc/nginx/sites-available/houseprice"
 HOST_PORT="${HOST_PORT:-8000}"
 
 echo "[1/6] 检查容器状态..."
-if ! docker ps --format '{{.Names}}' | grep -q 'house_price-web'; then
-    echo "  ⚠️  未发现运行中的 house_price-web 容器，先拉起："
+if [ -z "$(docker compose -f "$PROJECT_DIR/docker-compose.yml" ps --status running -q web 2>/dev/null)" ]; then
+    echo "  ⚠️  未发现运行中的 web 容器，先拉起："
     echo "     cd $PROJECT_DIR && sudo docker compose up -d"
     exit 1
 fi

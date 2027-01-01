@@ -19,6 +19,7 @@
           <a class="city-link {% if c.key == city_key %}active{% endif %}"
              href="?city={{ c.key }}">{{ c.name }}</a>
         {% endfor %}
+        <a class="city-link" href="{% url 'web:req001' %}">南京数据统计</a>
       </nav>
     </div>
   </header>

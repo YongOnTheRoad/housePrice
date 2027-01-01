@@ -31,7 +31,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DJANGO_DEBUG=0 \
     DJANGO_ALLOWED_HOSTS=* \
     DJANGO_DB_PATH=/data/db.sqlite3 \
-    GUNICORN_WORKERS=2 \
+    GUNICORN_WORKERS=1 \
+    GUNICORN_THREADS=8 \
     GUNICORN_PORT=8000 \
     GUNICORN_TIMEOUT=60
 
@@ -51,6 +52,9 @@ COPY houseprice ./houseprice
 COPY web ./web
 COPY templates ./templates
 COPY static ./static
+# 定时采集脚本 + 归档数据/区级证据 + 首次启动的 SQLite 初始快照（data/njhouse/seed_db.sqlite3）
+COPY scripts ./scripts
+COPY data ./data
 
 # 非 root 运行
 RUN useradd --create-home --shell /usr/sbin/nologin appuser \
@@ -73,6 +77,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["gunicorn", "houseprice.wsgi:application", \
      "--bind", "0.0.0.0:8000", \
-     "--workers", "2", \
+     "--worker-class", "gthread", \
+     "--workers", "1", \
+     "--threads", "8", \
      "--access-logfile", "-", \
      "--error-logfile", "-"]

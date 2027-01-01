@@ -24,7 +24,9 @@ services:
       # 前置 nginx 转发时信任 X-Forwarded-Proto，保证 request.is_secure() 正确
       DJANGO_TRUST_PROXY_SSL_HEADER: ${DJANGO_TRUST_PROXY_SSL_HEADER:-1}
       DJANGO_DB_PATH: /data/db.sqlite3
-      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      # SSE 事件通知依赖单进程内共享订阅表；gthread 多线程保证 SSE 长连接不阻塞其他请求
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-1}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-8}
       GUNICORN_PORT: "8000"
       GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-60}
     volumes:
